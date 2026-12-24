@@ -17,6 +17,7 @@ import cc.sighs.rewind.snapshot.SnapshotMeta;
  */
 public final class RollbackRequest {
     /** 活动存档根目录。 */
+    public final java.util.UUID operationId;
     public final Path worldRoot;
     /** 要回到的槽位。 */
     public final String slot;
@@ -37,6 +38,8 @@ public final class RollbackRequest {
 
     public RollbackRequest(Path worldRoot, String slot, String source, boolean inPlace,
             @Nullable SnapshotMeta meta) {
+        RollbackOperation active = RollbackOperation.current(worldRoot);
+        this.operationId = active == null ? java.util.UUID.randomUUID() : active.id;
         this.worldRoot = worldRoot;
         this.slot = slot;
         this.source = source;

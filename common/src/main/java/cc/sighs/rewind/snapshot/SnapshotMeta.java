@@ -25,6 +25,8 @@ public final class SnapshotMeta {
      * <p>空表示它是这条时间线的根。它只是一个槽位名，所以父槽位被覆盖或删掉之后，
      * 这条边就断了——界面上会把这个节点画成根，而不是指向一个不存在的东西。
      */
+    public String snapshotId = "";
+    public String parentSnapshotId = "";
     public String parentSlot = "";
     /** 建点时玩家所在生物群系的 id（如 {@code minecraft:plains}）；取不到时为空。 */
     public String biomeId = "";
@@ -51,6 +53,8 @@ public final class SnapshotMeta {
         meta.modVersion = modVersion;
         meta.source = source;
         meta.displayName = displayName;
+        meta.snapshotId = snapshotId;
+        meta.parentSnapshotId = parentSnapshotId;
         meta.parentSlot = parentSlot;
         meta.biomeId = biomeId;
         meta.playtimeTicks = playtimeTicks;

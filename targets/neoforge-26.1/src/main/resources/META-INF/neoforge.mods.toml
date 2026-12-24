@@ -6,6 +6,7 @@ license = "${mod_license}"
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
+displayURL = "https://github.com/IAFEnvoy/Rewind"
 authors = "${mod_authors}"
 description = "${mod_description}"
 
@@ -22,7 +23,7 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "minecraft"
 type = "required"
-versionRange = "[${minecraft_version},26.2)"
+versionRange = "[${minecraft_version}]"
 ordering = "NONE"
 side = "BOTH"
 
@@ -30,7 +31,7 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "apricityui"
 type = "required"
-versionRange = "[1.2.6,)"
+versionRange = "[1.3.3-fix.1,)"
 ordering = "NONE"
 side = "CLIENT"
 

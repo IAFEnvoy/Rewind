@@ -231,7 +231,8 @@ public final class SnapshotMirror {
             }
 
             Path target = targetRoot.resolve(relative);
-            if (isAlreadyInPlace(direction, relative, target, size, modified, reference, recorded)) {
+            if (!encoded && isAlreadyInPlace(direction, relative, target, size, modified, reference, recorded)
+                    && identical(source, target)) {
                 result.record(relative, size, modified);
                 result.skipped++;
                 continue;
@@ -413,6 +414,22 @@ public final class SnapshotMirror {
             Files.setLastModifiedTime(target, FileTime.fromMillis(recorded.modifiedMillis));
         } catch (IOException ignored) {
             // 时间戳设不上不影响内容正确性
+        }
+    }
+
+    private static boolean identical(Path source, Path target) throws IOException {
+        try (java.io.InputStream a = Files.newInputStream(source); java.io.InputStream b = Files.newInputStream(target)) {
+            byte[] left = new byte[32768], right = new byte[32768];
+            for (int n; (n = a.read(left)) >= 0;) {
+                int offset = 0;
+                while (offset < n) {
+                    int got = b.read(right, offset, n - offset);
+                    if (got < 0) return false;
+                    offset += got;
+                }
+                for (int i = 0; i < n; i++) if (left[i] != right[i]) return false;
+            }
+            return b.read() < 0;
         }
     }
 

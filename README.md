@@ -1,3 +1,7 @@
+# Rewind: Continuum
+
+此分支是 Rewind 的独立发行版，仅面向 **Minecraft 26.1.2 / NeoForge**。发行说明、服务端 Supervisor 与联动 API 见 [CONTINUUM.md](CONTINUUM.md)。以下保留上游项目说明。
+
 # Rewind
 
 基于 `common + targets/<loader>-<minecraft-version>` 结构的多加载器 Minecraft 模组。

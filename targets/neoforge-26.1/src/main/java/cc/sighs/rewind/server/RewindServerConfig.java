@@ -84,7 +84,7 @@ public final class RewindServerConfig {
         inPlaceRollback = builder
                 .comment("原地回滚：世界不关、不重登，直接在活着的服务器里倒回去。模组数据看起来没回滚就关掉它。",
                         "In-place rollback: rewind without closing the world. Turn off when mod data seems not to roll back.")
-                .define("inPlaceRollback", RollbackSettings.DEFAULT_IN_PLACE_ROLLBACK);
+                .define("inPlaceRollback", false);
 
         rollbackCooldownSeconds = builder
                 .comment("读档冷却（秒），0 = 关闭。",
@@ -136,7 +136,7 @@ public final class RewindServerConfig {
                             ? RollbackSettings.DEFAULT_ROLLBACK_ON_DEATH
                             : rollbackOnDeath.get(),
                     inPlaceRollback == null
-                            ? RollbackSettings.DEFAULT_IN_PLACE_ROLLBACK
+                            ? false
                             : inPlaceRollback.get());
             SlotSettings.apply(manualSlotCount == null
                     ? SlotSettings.DEFAULT_MANUAL_SLOT_COUNT
@@ -147,7 +147,7 @@ public final class RewindServerConfig {
                     RollbackSettings.DEFAULT_SYNC_CHUNKS_NEAR_PLAYER,
                     RollbackSettings.DEFAULT_COOLDOWN_SECONDS,
                     RollbackSettings.DEFAULT_ROLLBACK_ON_DEATH,
-                    RollbackSettings.DEFAULT_IN_PLACE_ROLLBACK);
+                    false);
             SlotSettings.apply(SlotSettings.DEFAULT_MANUAL_SLOT_COUNT);
         }
         Rewind.LOGGER.info(

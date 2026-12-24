@@ -86,6 +86,19 @@ public final class RewindApi {
      * @param source 记录进元数据的来源标记（谁触发的），只用于诊断
      */
     public static RewindResult createCheckpoint(Object server, String slot, String source) {
+        try {
+            RollbackOperation lease = RollbackOperation.mutate(worldRoot(server), slot);
+            try {
+                return createCheckpointLocked(server, slot, source);
+            } finally {
+                RollbackOperation.release(lease);
+            }
+        } catch (IOException | RuntimeException failure) {
+            return fail(RewindResult.Kind.CHECKPOINT, slot, failure);
+        }
+    }
+
+    private static RewindResult createCheckpointLocked(Object server, String slot, String source) {
         if (!checkServerThread(server)) {
             return fail(RewindResult.Kind.CHECKPOINT, slot, new IllegalStateException("must be called on the server thread"));
         }
@@ -128,12 +141,25 @@ public final class RewindApi {
      * {@code failure} 为 {@link RollbackCanceledException} 的失败结果，也没有结束事件。
      */
     public static RewindResult rollbackInPlace(Object server, String slot, String source) {
+        try {
+            RollbackOperation lease = RollbackOperation.mutate(worldRoot(server), slot);
+            try {
+                return rollbackInPlaceLocked(server, slot, source);
+            } finally {
+                RollbackOperation.release(lease);
+            }
+        } catch (IOException | RuntimeException failure) {
+            return fail(RewindResult.Kind.ROLLBACK, slot, failure);
+        }
+    }
+
+    private static RewindResult rollbackInPlaceLocked(Object server, String slot, String source) {
         RewindPlatform platform = RewindPlatforms.get();
         if (platform == null) {
             return fail(RewindResult.Kind.ROLLBACK, slot,
                     new IllegalStateException("Rewind platform has not been installed"));
         }
-        if (!platform.supportsInPlaceRollback()) {
+        if (platform.isDedicatedServer(server) || platform.isPublished(server) || !platform.supportsInPlaceRollback()) {
             return fail(RewindResult.Kind.ROLLBACK, slot,
                     new UnsupportedOperationException("in-place rollback is not supported on this platform"));
         }
@@ -191,17 +217,45 @@ public final class RewindApi {
      * 没有安装平台实现时（纯单元测试）直接跳过事件。
      */
     public static RewindResult restoreFiles(Path worldRoot, String slot, String source) {
+        try {
+            SnapshotMeta meta = describe(worldRoot, slot);
+            RollbackOperation op = RollbackOperation.reserve(worldRoot, slot, meta == null ? "" : meta.snapshotId, source, null);
+            op.prepared();
+            RewindResult result = op.restore();
+            if (result.success) op.filesOnly();
+            return lastResult = result;
+        } catch (IOException | RuntimeException failure) {
+            return fail(RewindResult.Kind.ROLLBACK, slot, failure);
+        }
+    }
+
+    public static SnapshotContents inspect(Path world, String slot) throws IOException {
+        return SnapshotContents.inspect(world, slot);
+    }
+
+    public static boolean isOnCurrentBranch(Path world, String snapshotId) throws IOException {
+        return SnapshotIndex.load(SnapshotLayout.indexFile(world)).isAncestorOfHead(snapshotId);
+    }
+
+    public static boolean isBusy(Path world) {
+        return RollbackOperation.current(world) != null || java.nio.file.Files.exists(RollbackOperation.ticket(world));
+    }
+
+    static RewindResult restoreReserved(RollbackOperation op) {
+        Path worldRoot = op.world;
+        String slot = op.slot;
         RewindPlatform platform = RewindPlatforms.get();
         RewindResult cooling = cooldownFailure(worldRoot, slot);
         if (cooling != null) {
             RewindLog.LOGGER.warn("Rewind: ignoring the file restore of {}: still on cooldown", slot);
             return cooling;
         }
-        RollbackRequest request = new RollbackRequest(worldRoot, slot, source, false, describe(worldRoot, slot));
-        if (platform != null && !platform.beforeRollback(request)) {
+        RollbackRequest request = op.request();
+        if (platform != null && !op.onlinePreflight() && !platform.beforeRollback(request)) {
             return canceled(request);
         }
         try {
+            op.writing();
             CheckpointWriter.Result copied = CheckpointWriter.restoreFiles(worldRoot, slot);
             RewindResult result = RewindResult.rollback(slot, false, copied.summary(), copied.millis,
                     copied.mirror.copied, copied.mirror.skipped, copied.mirror.files.size());
@@ -420,6 +474,19 @@ public final class RewindApi {
      * @return 是否真的删掉了东西
      */
     public static boolean deleteCheckpoint(Path worldRoot, String slot) {
+        try {
+            RollbackOperation lease = RollbackOperation.mutate(worldRoot, slot);
+            try {
+                return deleteCheckpointLocked(worldRoot, slot);
+            } finally {
+                RollbackOperation.release(lease);
+            }
+        } catch (IOException | RuntimeException failure) {
+            return false;
+        }
+    }
+
+    private static boolean deleteCheckpointLocked(Path worldRoot, String slot) {
         if (!SnapshotLayout.isValidSlotName(slot)) {
             RewindLog.LOGGER.warn("Rewind: refusing to delete a checkpoint with an invalid slot name: {}", slot);
             return false;
@@ -441,6 +508,19 @@ public final class RewindApi {
      * @return 槽位是否存在
      */
     public static boolean renameCheckpoint(Path worldRoot, String slot, String displayName) {
+        try {
+            RollbackOperation lease = RollbackOperation.mutate(worldRoot, slot);
+            try {
+                return renameCheckpointLocked(worldRoot, slot, displayName);
+            } finally {
+                RollbackOperation.release(lease);
+            }
+        } catch (IOException | RuntimeException failure) {
+            return false;
+        }
+    }
+
+    private static boolean renameCheckpointLocked(Path worldRoot, String slot, String displayName) {
         if (!SnapshotLayout.isValidSlotName(slot)) {
             RewindLog.LOGGER.warn("Rewind: refusing to rename a checkpoint with an invalid slot name: {}", slot);
             return false;

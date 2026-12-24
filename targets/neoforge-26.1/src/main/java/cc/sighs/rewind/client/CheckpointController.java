@@ -11,6 +11,9 @@ import cc.sighs.rewind.api.RewindResult;
 import cc.sighs.rewind.api.RollbackCanceledException;
 import cc.sighs.rewind.snapshot.SnapshotLayout;
 import cc.sighs.rewind.server.RewindServerConfig;
+import cc.sighs.rewind.server.ServerRollback;
+import cc.sighs.rewind.api.RollbackOperation;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.player.LocalPlayer;
@@ -109,6 +112,12 @@ public final class CheckpointController {
     private static final int WORK_WARN_INTERVAL_TICKS = 6000;
 
     private static Phase phase = Phase.IDLE;
+    private static CompletableFuture<RollbackOperation> preparing;
+    private static RollbackOperation operation;
+    private static String expectedSnapshotId;
+    private static int lanPort = -1;
+    private static boolean lanCommands;
+    private static net.minecraft.world.level.GameType lanMode;
     private static String requestSource = "";
     private static int phaseTicks;
     /** 「世界已经回来」之后等区块到位的判据：已加载区块数连续这么多 tick 没再增长就算到位。 */
@@ -148,7 +157,7 @@ public final class CheckpointController {
     private static LayeredRegistryAccess<RegistryLayer> reusableRegistries;
     private static ReloadableServerResources reusableResources;
     /** 是否走快速重启；留个开关给 A/B 测量（默认开）。 */
-    private static boolean fastRestartEnabled = true;
+    private static boolean fastRestartEnabled = false;
     /** 是否走原地回滚；留个开关给 A/B 测量（默认开）。关掉就退回「关世界 → 重开」那条路。 */
     private static boolean inPlaceEnabled = true;
 
@@ -327,6 +336,7 @@ public final class CheckpointController {
             Rewind.LOGGER.warn("Rewind: {}", lastMessage);
             return;
         }
+        expectedSnapshotId = RewindApi.describe(world, slot).snapshotId;
         requestSource = source;
         // 死亡界面上的回溯要特殊处理：客户端在死亡满 1 秒后会把 LocalPlayer 从客户端世界里移除
         // （ClientLevel.shouldTickDeath → LocalPlayer.tickDeath），而回溯只把「服务端那个玩家」救活，
@@ -353,8 +363,24 @@ public final class CheckpointController {
         beginRestore(minecraft);
     }
 
+    /** Host-side entry after a LAN coordinator has obtained consent. Republishes the previous LAN settings once the host returns. */
+    public static void requestLanRestore(String targetSlot, String snapshotId, String source) {
+        Minecraft client = Minecraft.getInstance();
+        IntegratedServer server = client.getSingleplayerServer();
+        if (!client.isSameThread() || server == null || !server.isPublished() || client.player == null
+                || isBusy() || RewindTransition.isActive()) throw new IllegalStateException("LAN host unavailable");
+        expectedSnapshotId = snapshotId;
+        slot = targetSlot;
+        requestSource = source;
+        beginRestore(client);
+    }
+
     /** 真正开始回溯：摘屏、起过渡，然后等服务端线程上的 {@link RewindApi#rollbackInPlace}（或退回关世界重开）。 */
     private static void beginRestore(Minecraft minecraft) {
+        IntegratedServer host = minecraft.getSingleplayerServer();
+        lanPort = host.isPublished() ? host.getPort() : -1;
+        lanMode = host.getForcedGameType();
+        lanCommands = host.getPlayerList().isAllowCommandsForAllPlayers();
         closeScreen(minecraft);
         lastOutcome = Outcome.NONE;
         lastMessage = "";
@@ -364,14 +390,14 @@ public final class CheckpointController {
         lastRestoreSkipped = -1;
         lastRestoreFiles = -1;
         // 原地回滚要么被调试开关关掉、要么被 COMMON 配置关掉；两种都退回「关世界 → 覆盖 → 重开」
-        if (inPlaceEnabled && RewindServerConfig.inPlaceRollback()) {
+        if (inPlaceEnabled && RewindServerConfig.inPlaceRollback() && !minecraft.getSingleplayerServer().isPublished()) {
+            Rewind.beginDiscard();
             startWork(Work.ROLLBACK);
         } else {
             startWork(Work.NONE);
             phase = Phase.CLOSING_WORLD;
         }
-        // 回滚窗口在这一刻就打开：从淡入开始，任何世界落盘都是马上要被覆盖掉的
-        Rewind.beginDiscard();
+        // Close-and-reopen does not suppress writes before capture and veto processing.
         // 先让画面开始过渡（效果由 restoreEffect 决定）；等淡入到满强度再真正回滚
         RewindTransition.start(restoreEffect);
     }
@@ -510,13 +536,37 @@ public final class CheckpointController {
                     return;
                 }
                 // 这里会一直阻塞到集成服务器线程结束；不排队到下一帧，避免重复触发
-                startRestore(minecraft);
+                if (preparing == null) {
+                    IntegratedServer old = minecraft.getSingleplayerServer();
+                    if (old == null || minecraft.player == null) {
+                        fail(minecraft, "rewind.error.no_world", "");
+                        return;
+                    }
+                    java.util.UUID player = minecraft.player.getUUID();
+                    preparing = CompletableFuture.supplyAsync(() -> {
+                        try {
+                            return ServerRollback.prepare(old, slot, expectedSnapshotId, requestSource, player);
+                        } catch (IOException e) {
+                            throw new java.util.concurrent.CompletionException(e);
+                        }
+                    }, old);
+                    return;
+                }
+                if (!preparing.isDone()) return;
+                try {
+                    operation = preparing.join();
+                    preparing = null;
+                    startRestore(minecraft);
+                } catch (RuntimeException failure) {
+                    preparing = null;
+                    fail(minecraft, "rewind.error.rollback_canceled", failure.toString());
+                }
                 return;
             }
             case REWRITING: {
                 if (!workerFinished) {
-                    if (phaseTicks > TIMEOUT_REWRITE_TICKS) {
-                        fail(minecraft, "rewind.error.rewrite_timeout", "");
+                    if (phaseTicks % TIMEOUT_REWRITE_TICKS == 0) {
+                        Rewind.LOGGER.warn("Restore worker still active; keeping the world locked");
                     }
                     return;
                 }
@@ -531,9 +581,7 @@ public final class CheckpointController {
                 // 世界已经重建，等它真的画出来了再让模糊淡出：玩家看到的是「糊着的旧画面 → 清晰的新世界」
                 if (minecraft.level == null || minecraft.player == null) {
                     if (phaseTicks > TIMEOUT_REWRITE_TICKS) {
-                        Rewind.LOGGER.warn("Rewind: new world did not come back, ending the transition anyway");
-                        RewindTransition.abort();
-                        phase = Phase.IDLE;
+                        fail(minecraft, "rewind.error.reopen_failed", "World did not reopen");
                     }
                     return;
                 }
@@ -541,6 +589,18 @@ public final class CheckpointController {
                 // （openWorld 返回 ≠ 世界回来，见 finishReopen 的注释）。原地回滚不走这里，
                 // 它的耗时在 finishRollback 里已经记好了（restoreStartedNanos 为 0）。
                 if (restoreStartedNanos != 0L) {
+                    if (operation == null || operation.phase() != RollbackOperation.Phase.READY) {
+                        fail(minecraft, "rewind.error.reopen_failed", "Server did not acknowledge rollback");
+                        return;
+                    }
+                    if (lanPort >= 0) {
+                        int port = lanPort;
+                        lanPort = -1;
+                        boolean published = minecraft.getSingleplayerServer().publishServer(lanMode, lanCommands, port);
+                        minecraft.gui.getChat().addClientSystemMessage(Component.translatable(
+                                published ? "rewind.lan.reopened" : "rewind.lan.failed", port));
+                    }
+                    succeed("rewind.msg.restored", workerSummary);
                     lastRestoreMillis = millisSince(restoreStartedNanos);
                     restoreStartedNanos = 0L;
                     Rewind.LOGGER.info("Rewind: world is back after {} ms (close-and-reopen)", lastRestoreMillis);
@@ -714,10 +774,10 @@ public final class CheckpointController {
     private static void beginRewrite() {
         phase = Phase.REWRITING;
         phaseTicks = 0;
-        final Path world = worldRoot;
+        final RollbackOperation reserved = operation;
         startWorker("rewind-restore", () -> {
             try {
-                RewindResult result = RewindApi.restoreFiles(world, slot, requestSource);
+                RewindResult result = reserved.restore();
                 workerSummary = result.summary;
                 lastRestoreCopied = result.copiedFiles;
                 lastRestoreSkipped = result.skippedFiles;
@@ -748,6 +808,7 @@ public final class CheckpointController {
         try {
             minecraft.createWorldOpenFlows().openWorld(levelId, () -> {
                 lastOutcome = Outcome.FAILED;
+                if (operation != null) operation.abort("Reopen aborted");
                 lastMessage = "reopen aborted";
                 Rewind.LOGGER.error("Rewind: reopening {} was aborted by the user", levelId);
                 minecraft.setScreen(new TitleScreen());
@@ -769,7 +830,6 @@ public final class CheckpointController {
         // 「关世界重开」算成几十毫秒。真正的终点是 Phase.REVEALING 里第一次看到世界回来的那一刻，
         // 见 tick() 里那段。1.21.1 的 openWorld 是阻塞的，所以那边旧代码没问题。
         beginReveal();
-        succeed("rewind.msg.restored", workerSummary);
     }
 
     /** 关世界之前把可以复用的注册表 / 数据包资源抓下来（{@code Minecraft.disconnect} 之后 server 引用就没了）。 */
@@ -927,6 +987,7 @@ public final class CheckpointController {
     private static void fail(Minecraft minecraft, String messageKey, String detailText) {
         lastOutcome = Outcome.FAILED;
         lastMessage = describe(messageKey, detailText);
+        if (operation != null) operation.abort(lastMessage);
         Rewind.LOGGER.error("Rewind: {}", lastMessage);
         // 任何失败都意味着回滚窗口结束了：标记必须清掉，否则后续正常游玩的世界保存会被跳过
         Rewind.endDiscard();

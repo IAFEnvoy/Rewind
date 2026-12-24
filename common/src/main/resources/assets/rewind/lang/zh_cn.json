@@ -1,4 +1,6 @@
 {
+  "rewind.lan.reopened": "世界已恢复，局域网已重新开放，端口 %s。",
+  "rewind.lan.failed": "世界已恢复，但端口 %s 不可用。请手动重新开放局域网。",
   "key.categories.rewind": "Rewind",
   "key.category.rewind.keys": "Rewind",
   "key.rewind.snapshot": "建立/覆盖存档点",

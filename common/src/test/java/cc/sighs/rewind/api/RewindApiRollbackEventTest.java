@@ -88,7 +88,10 @@ class RewindApiRollbackEventTest {
 
         @Override
         public FlushOutcome flushForCheckpoint(Object server, String slot, String source) {
-            throw new UnsupportedOperationException("not needed by this test");
+            SnapshotMeta meta = new SnapshotMeta();
+            meta.slot = slot;
+            meta.savedAtMillis = 100;
+            return new FlushOutcome(world, meta, java.util.Collections.emptyList());
         }
 
         @Override
@@ -223,6 +226,7 @@ class RewindApiRollbackEventTest {
         Path worldRoot = freshWorld();
         write(worldRoot.resolve("level.dat"), "current");
         write(SnapshotLayout.slotDir(worldRoot, "s1").resolve("level.dat"), "snapshot");
+        writeFileIndex(worldRoot);
         FakePlatform platform = new FakePlatform();
         platform.cancel = true;
 
@@ -240,11 +244,84 @@ class RewindApiRollbackEventTest {
         Path worldRoot = freshWorld();
         write(worldRoot.resolve("level.dat"), "current");
         write(SnapshotLayout.slotDir(worldRoot, "s1").resolve("level.dat"), "snapshot");
+        writeFileIndex(worldRoot);
         RewindPlatforms.install(null);
 
         RewindResult result = RewindApi.restoreFiles(worldRoot, "s1", "repair");
 
         assertTrue(result.success, String.valueOf(result.failure));
         assertEquals("snapshot", read(worldRoot.resolve("level.dat")));
+    }
+
+    private void writeFileIndex(Path worldRoot) throws IOException {
+        SnapshotMeta meta = new SnapshotMeta();
+        meta.status = SnapshotLayout.STATUS_COMPLETE;
+        meta.fileCount = 1;
+        SnapshotIndex index = SnapshotIndex.empty();
+        index.put(meta, "s1");
+        index.save(SnapshotLayout.indexFile(worldRoot));
+        cc.sighs.rewind.snapshot.SnapshotManifest files = cc.sighs.rewind.snapshot.SnapshotManifest.empty();
+        files.put("level.dat", 8, 0);
+        files.save(SnapshotLayout.manifestFile(worldRoot, "s1"));
+    }
+
+    @Test void leasePinsSlotAndWorldAcrossHandoff() throws Exception {
+        freshWorld();
+        new FakePlatform();
+        write(world.resolve("level.dat"), "past");
+        write(world.resolve("players/data/a.dat"), "old");
+        write(world.resolve("dimensions/test/other/data/story.dat"), "old");
+        write(world.resolve("rbcc_preserved/state.dat"), "balance");
+        SnapshotMeta first = RewindApi.createCheckpoint("server", "s1").meta;
+        SnapshotMeta next = RewindApi.createCheckpoint("server", "s1").meta;
+        assertFalse(first.snapshotId.equals(next.snapshotId));
+        assertEquals(first.snapshotId, next.parentSnapshotId);
+        org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+            () -> RollbackOperation.reserve(world, "s1", first.snapshotId, "test", null));
+        SnapshotContents view = SnapshotContents.inspect(world, "s1");
+        assertTrue(view.hasDirectory("players/data"));
+        assertTrue(view.contains("dimensions/test/other/data/story.dat"));
+        assertFalse(view.hasDirectory("rbcc_preserved"));
+        write(world.resolve("level.dat"), "next");
+        write(world.resolve("rbcc_preserved/state.dat"), "kept");
+        write(world.resolve("players/data/late.dat"), "future");
+        RollbackOperation op = RollbackOperation.reserve(world, "s1", next.snapshotId, "test", java.util.UUID.randomUUID());
+        assertFalse(RewindApi.createCheckpoint("server", "s1").success);
+        assertFalse(RewindApi.deleteCheckpoint(world, "s1"));
+        assertFalse(RewindApi.renameCheckpoint(world, "s1", "renamed"));
+        assertFalse(RewindApi.restoreFiles(world, "s1").success);
+        op.prepared();
+        op.persist();
+        op.detach();
+        assertTrue(RewindApi.isBusy(world));
+        RewindPlatforms.install(null);
+        RollbackOperation disk = RollbackOperation.resume(world, RollbackOperation.Phase.PREPARED);
+        assertTrue(disk.restore().success);
+        disk.persist();
+        disk.detach();
+        org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+            () -> RollbackOperation.resume(world, RollbackOperation.Phase.PREPARED));
+        RollbackOperation reopened = RollbackOperation.resume(world, RollbackOperation.Phase.REOPENING);
+        assertEquals(op.id, reopened.id);
+        assertEquals(op.initiator, reopened.initiator);
+        Files.delete(RollbackOperation.ticket(world));
+        reopened.ready();
+        assertFalse(RewindApi.isBusy(world));
+        assertEquals("past", read(world.resolve("level.dat")));
+        assertFalse(Files.exists(world.resolve("players/data/late.dat")));
+        assertEquals("kept", read(world.resolve("rbcc_preserved/state.dat")));
+        assertEquals(RollbackOperation.Phase.READY, RollbackOperation.last(world).phase());
+    }
+
+    @Test void missingPayloadDoesNotTouchWorld() throws Exception {
+        freshWorld();
+        new FakePlatform();
+        write(world.resolve("level.dat"), "old");
+        RewindApi.createCheckpoint("server", "s1");
+        write(world.resolve("level.dat"), "future");
+        Files.delete(SnapshotLayout.slotDir(world, "s1").resolve("level.dat"));
+        assertFalse(RewindApi.restoreFiles(world, "s1").success);
+        assertFalse(RollbackOperation.last(world).mayHaveChangedFiles());
+        assertEquals("future", read(world.resolve("level.dat")));
     }
 }

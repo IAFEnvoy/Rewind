@@ -46,9 +46,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
  * <p>只做命令层的事——参数、权限、把结果念给玩家听；真正的活全部转给 {@link RewindApi} 与
  * {@link RewindServerConfig}。带过渡的那两个动作（{@code snapshot} / {@code restore}）在有客户端时
  * 走 F7 / F8 那条路（{@link RewindApi#requestCheckpoint(String, String)} /
- * {@link RewindApi#requestRollback(String, String)}）；**专用服务器上没有客户端桥**，就退到服务端
- * 线程上的同步入口（{@link RewindApi#createCheckpoint} / {@link RewindApi#rollbackInPlace}）——
- * 命令本身就在服务端线程上执行，那几条的线程要求天然满足（代价是执行期间服务器会卡一下）。
+ * {@link RewindApi#requestRollback(String, String)}）；**专用服务器上没有客户端桥**，建点走服务端同步入口，恢复只允许通过 Supervisor 关服执行。
  */
 public final class RewindCommands {
     /** 客户端注入的动作：打开时间树。专用服务器上是 null。 */
@@ -167,15 +165,18 @@ public final class RewindCommands {
             source.sendSuccess(() -> Component.translatable("rewind.cmd.restore_started", slot), false);
             return 1;
         }
-        // 没有客户端（专用服务器）：原地回滚直接在服务端线程上跑
-        RewindResult result = RewindApi.rollbackInPlace(source.getServer(), slot, "command");
-        if (!result.success) {
-            source.sendFailure(Component.translatable("rewind.cmd.restore_failed",
-                    String.valueOf(result.failure)));
+        try {
+            MinecraftServer server = source.getServer();
+            SnapshotMeta meta = RewindApi.describe(world, slot);
+            if (meta == null) throw new java.io.IOException("Missing snapshot");
+            java.util.UUID id = cc.sighs.rewind.server.ServerRollback.shutdown(server, slot, meta.snapshotId,
+                    "command", source.getPlayer() == null ? null : source.getPlayer().getUUID());
+            source.sendSuccess(() -> Component.literal("Rewind: " + id), true);
+            return 1;
+        } catch (Exception failure) {
+            source.sendFailure(Component.translatable("rewind.cmd.restore_failed", failure.getMessage()));
             return 0;
         }
-        source.sendSuccess(() -> Component.translatable("rewind.cmd.restore_done", slot, result.summary), false);
-        return 1;
     }
 
     /** 看一个槽位的详情：一行元数据 + 背包快照装了几格。 */

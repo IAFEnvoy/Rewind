@@ -1,4 +1,6 @@
 {
+  "rewind.lan.reopened": "World restored. LAN reopened on port %s.",
+  "rewind.lan.failed": "World restored, but port %s could not be reopened. Open to LAN manually.",
   "key.categories.rewind": "Rewind",
   "key.category.rewind.keys": "Rewind",
   "key.rewind.snapshot": "Create/overwrite checkpoint",

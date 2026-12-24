@@ -74,6 +74,12 @@ public final class SnapshotIndex {
         meta.modVersion = properties.getProperty(key(slot, "modVersion"), "");
         meta.source = properties.getProperty(key(slot, "source"), "");
         meta.displayName = properties.getProperty(key(slot, "displayName"), "");
+        meta.snapshotId = properties.getProperty(key(slot, "snapshotId"), "");
+        if (meta.snapshotId.isEmpty() && meta.isComplete()) {
+            String legacy = slot + ":" + meta.savedAtMillis;
+            meta.snapshotId = java.util.UUID.nameUUIDFromBytes(legacy.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        }
+        meta.parentSnapshotId = properties.getProperty(key(slot, "parentSnapshotId"), "");
         meta.parentSlot = properties.getProperty(key(slot, "parentSlot"), "");
         meta.biomeId = properties.getProperty(key(slot, "biomeId"), "");
         meta.playtimeTicks = readLong(slot, "playtimeTicks", 0L);
@@ -84,6 +90,18 @@ public final class SnapshotIndex {
         meta.fileCount = (int) readLong(slot, "fileCount", 0L);
         meta.totalBytes = readLong(slot, "totalBytes", 0L);
         return meta;
+    }
+
+    /** Historical links survive slot overwrite/deletion; payloads do not. */
+    public boolean isAncestorOfHead(String id) {
+        SnapshotMeta head = get(getHead());
+        String current = head == null ? "" : head.snapshotId;
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        while (!current.isEmpty() && visited.add(current)) {
+            if (current.equals(id)) return true;
+            current = properties.getProperty("lineage." + current, "");
+        }
+        return false;
     }
 
     public void put(SnapshotMeta meta) {
@@ -100,6 +118,11 @@ public final class SnapshotIndex {
         properties.setProperty(key(slot, "modVersion"), meta.modVersion);
         properties.setProperty(key(slot, "source"), meta.source);
         properties.setProperty(key(slot, "displayName"), meta.displayName);
+        if (meta.isComplete() && !meta.snapshotId.isEmpty()) {
+            properties.setProperty("lineage." + meta.snapshotId, meta.parentSnapshotId);
+        }
+        properties.setProperty(key(slot, "snapshotId"), meta.snapshotId);
+        properties.setProperty(key(slot, "parentSnapshotId"), meta.parentSnapshotId);
         properties.setProperty(key(slot, "parentSlot"), meta.parentSlot);
         properties.setProperty(key(slot, "biomeId"), meta.biomeId);
         properties.setProperty(key(slot, "playtimeTicks"), Long.toString(meta.playtimeTicks));

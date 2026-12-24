@@ -94,7 +94,11 @@ public final class SnapshotLayout {
      * 往这个集合里加名字即可。
      */
     private static final Set<String> MOD_RUNTIME_DIRS = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList("voxy")));
+            new HashSet<>(Arrays.asList("voxy", "rbcc_preserved")));
+
+    public static Set<String> protectedDirectories() {
+        return MOD_RUNTIME_DIRS;
+    }
 
     private SnapshotLayout() {
     }
@@ -174,7 +178,7 @@ public final class SnapshotLayout {
 
     /** 槽位名能不能安全地当目录名用。 */
     public static boolean isValidSlotName(String slot) {
-        if (slot == null || slot.isEmpty() || slot.length() > 32) {
+        if (slot == null || slot.isEmpty() || slot.length() > 32 || BLOCKS_DIR_NAME.equalsIgnoreCase(slot)) {
             return false;
         }
         for (int i = 0; i < slot.length(); i++) {

@@ -88,6 +88,9 @@ public final class CheckpointWriter {
             base.displayName = previous.displayName;
         }
         // 时间线：新节点挂在建点这一刻世界所在的节点下面
+        SnapshotMeta head = index.get(index.getHead());
+        base.snapshotId = java.util.UUID.randomUUID().toString();
+        base.parentSnapshotId = head == null ? "" : head.snapshotId;
         base.parentSlot = parentFor(index, slot, previous);
 
         SnapshotMeta incomplete = base.copy();
@@ -114,6 +117,7 @@ public final class CheckpointWriter {
         // 映射必须等块落盘之后再写：先写映射、崩在落盘之前，会留下指向不存在块的槽位（读不回来）
         blocks.save();
 
+        if (mirror.untouched != 0 || mirror.undeleted != 0) throw new IOException("Incomplete snapshot: " + mirror.summary());
         SnapshotMeta complete = base.copy();
         complete.status = SnapshotLayout.STATUS_COMPLETE;
         complete.fileCount = mirror.files.size();
@@ -150,6 +154,7 @@ public final class CheckpointWriter {
         SnapshotManifest reference = SnapshotManifest.load(SnapshotLayout.manifestFile(worldRoot, slot));
         SnapshotMirror.Result mirror = SnapshotBlockIo.restoreInto(worldRoot, slot, reference);
         long millis = millisSince(startedNanos);
+        if (mirror.untouched != 0 || mirror.undeleted != 0) throw new IOException("Incomplete restore: " + mirror.summary());
         RewindLog.LOGGER.info("Rewind: restored slot {} into {} ({}) in {} ms", slot, worldRoot, mirror.summary(), millis);
         SophisticatedCoreCompat.clearCaches();
         return new Result(null, mirror, millis);
