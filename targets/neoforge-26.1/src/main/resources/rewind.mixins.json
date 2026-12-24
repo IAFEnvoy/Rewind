@@ -4,6 +4,7 @@
   "package": "cc.sighs.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "RollbackDisconnectMixin",
     "RollbackDiscardMixins$ChunkMapDiscard",
     "RollbackDiscardMixins$ServerChunkCacheDiscard",
     "RollbackDiscardMixins$PlayerListDiscard",
@@ -28,6 +29,7 @@
     "InPlaceGuardMixins$ChunkMapRecreationGuard",
     "AutoCheckpointMixins$MinecraftServerAutosave"
   ],
+  "server": ["DedicatedStartupMixin"],
   "client": [
     "ClientVisualMixins$ParticleEngineAccess",
     "ClientVisualMixins$ParticleEngineInvoker",

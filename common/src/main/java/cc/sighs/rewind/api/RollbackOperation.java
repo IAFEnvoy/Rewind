@@ -115,6 +115,21 @@ public final class RollbackOperation {
         try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              java.nio.channels.FileLock held = channel.tryLock()) {
             if (held == null) throw new IOException("World still open");
+            return restoreUnderLock();
+        } catch (IOException | RuntimeException failure) {
+            finish(Phase.RESTORE_FAILED, failure.toString());
+            return RewindResult.failure(RewindResult.Kind.ROLLBACK, slot, failure);
+        }
+    }
+
+    synchronized RewindResult restoreWithVanillaLock() {
+        require(Phase.PREPARED);
+        phase = Phase.RESTORING_FILES;
+        return restoreUnderLock();
+    }
+
+    private RewindResult restoreUnderLock() {
+        try {
             validate();
             RewindResult result = RewindApi.restoreReserved(this);
             if (result.success) phase = Phase.REOPENING;
@@ -128,7 +143,7 @@ public final class RollbackOperation {
     void writing() { mayHaveChangedFiles = true; }
     void filesOnly() { require(Phase.REOPENING); finish(Phase.FILES_RESTORED, ""); }
 
-    /** Atomic handoff between a dedicated server, the offline worker and its replacement. */
+    /** Atomic handoff from shutdown to the next dedicated server bootstrap. */
     public synchronized void persist() throws IOException {
         if (phase != Phase.PREPARED && phase != Phase.REOPENING) throw new IllegalStateException(phase.name());
         require(phase);

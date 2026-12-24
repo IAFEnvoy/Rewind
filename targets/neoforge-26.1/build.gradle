@@ -10,7 +10,7 @@ file('gradle.properties').withInputStream { properties.load(it) }
 properties.each { key, value -> ext.set(key.toString(), value.toString()) }
 
 ext.mod_name = 'Rewind: Continuum'
-ext.mod_version = '1.0.5-iaf.1'
+ext.mod_version = '1.0.5-iaf.2'
 ext.mod_authors = 'MerrySnow, IAFEnvoy'
 group = 'com.iafenvoy'
 version = mod_version
@@ -95,16 +95,3 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 sourceSets.main.resources.srcDir('../../common/src/main/resources')
-
-// The offline runner needs no Minecraft, AUI or NeoForge classes.
-configurations { supervisorRuntime }
-dependencies { supervisorRuntime 'org.slf4j:slf4j-api:1.7.36' }
-repositories { mavenCentral() }
-tasks.register('supervisorZip', Zip) {
-    archiveClassifier = 'supervisor'
-    from tasks.named('jar')
-    from configurations.supervisorRuntime
-    from '../../LICENSE'
-    from '../../CONTINUUM.md'
-}
-tasks.named('assemble') { dependsOn 'supervisorZip' }

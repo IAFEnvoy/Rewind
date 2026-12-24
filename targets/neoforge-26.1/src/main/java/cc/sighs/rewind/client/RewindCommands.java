@@ -46,7 +46,7 @@ import net.neoforged.neoforge.event.RegisterCommandsEvent;
  * <p>只做命令层的事——参数、权限、把结果念给玩家听；真正的活全部转给 {@link RewindApi} 与
  * {@link RewindServerConfig}。带过渡的那两个动作（{@code snapshot} / {@code restore}）在有客户端时
  * 走 F7 / F8 那条路（{@link RewindApi#requestCheckpoint(String, String)} /
- * {@link RewindApi#requestRollback(String, String)}）；**专用服务器上没有客户端桥**，建点走服务端同步入口，恢复只允许通过 Supervisor 关服执行。
+ * {@link RewindApi#requestRollback(String, String)}）；**专用服务器上没有客户端桥**，建点走服务端同步入口，关服后在下次启动时恢复。
  */
 public final class RewindCommands {
     /** 客户端注入的动作：打开时间树。专用服务器上是 null。 */

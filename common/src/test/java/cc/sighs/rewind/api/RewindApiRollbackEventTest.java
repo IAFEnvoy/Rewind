@@ -356,4 +356,46 @@ class RewindApiRollbackEventTest {
             assertEquals("future", read(world.resolve("level.dat")));
         }
     }
+
+    @Test void nextStartRestoresOnceAndPreservesPreRestoreBackup() throws Exception {
+        freshWorld();
+        new FakePlatform();
+        StartupRecovery.beforeLevelRead(world);
+        write(world.resolve("level.dat"), "past");
+        SnapshotMeta target = RewindApi.createCheckpoint("server", "s1").meta;
+        write(world.resolve("level.dat"), "future");
+        RollbackOperation op = RollbackOperation.reserve(world, "s1", target.snapshotId, "test", null);
+        op.prepared();
+        op.persist();
+        op.detach();
+        StartupRecovery.beforeLevelRead(world);
+        Path backup = world.resolveSibling("world-rewind-backups").resolve(op.id.toString());
+        assertEquals("future", read(backup.resolve("level.dat")));
+        assertFalse(Files.exists(RollbackOperation.ticket(backup)));
+        assertEquals("past", read(world.resolve("level.dat")));
+        RollbackOperation.current(world).detach();
+        write(world.resolve("level.dat"), "after copy");
+        StartupRecovery.beforeLevelRead(world);
+        assertEquals("after copy", read(world.resolve("level.dat")));
+        assertEquals(op.id, RollbackOperation.current(world).id);
+        RollbackOperation.current(world).detach();
+    }
+
+    @Test void interruptedBackupStopsStartupWithoutReplacingEitherWorld() throws Exception {
+        freshWorld();
+        new FakePlatform();
+        write(world.resolve("level.dat"), "past");
+        SnapshotMeta target = RewindApi.createCheckpoint("server", "s1").meta;
+        RollbackOperation op = RollbackOperation.reserve(world, "s1", target.snapshotId, "test", null);
+        op.prepared();
+        op.persist();
+        op.detach();
+        write(world.resolve("level.dat"), "future");
+        Path backup = world.resolveSibling("world-rewind-backups").resolve(op.id.toString());
+        write(backup.resolve("level.dat"), "original backup");
+        org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> StartupRecovery.beforeLevelRead(world));
+        assertEquals("future", read(world.resolve("level.dat")));
+        assertEquals("original backup", read(backup.resolve("level.dat")));
+        assertTrue(Files.exists(RollbackOperation.ticket(world)));
+    }
 }
