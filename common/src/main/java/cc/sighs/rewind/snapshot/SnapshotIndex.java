@@ -74,6 +74,12 @@ public final class SnapshotIndex {
         meta.modVersion = properties.getProperty(key(slot, "modVersion"), "");
         meta.source = properties.getProperty(key(slot, "source"), "");
         meta.displayName = properties.getProperty(key(slot, "displayName"), "");
+        String prefix = key(slot, "attribute.");
+        java.util.Map<String, String> attributes = new java.util.TreeMap<>();
+        for (String field : properties.stringPropertyNames()) {
+            if (field.startsWith(prefix)) attributes.put(field.substring(prefix.length()), properties.getProperty(field));
+        }
+        meta.attributes = Collections.unmodifiableMap(attributes);
         meta.snapshotId = properties.getProperty(key(slot, "snapshotId"), "");
         if (meta.snapshotId.isEmpty() && meta.isComplete()) {
             String legacy = slot + ":" + meta.savedAtMillis;
@@ -121,6 +127,9 @@ public final class SnapshotIndex {
         if (meta.isComplete() && !meta.snapshotId.isEmpty()) {
             properties.setProperty("lineage." + meta.snapshotId, meta.parentSnapshotId);
         }
+        String prefix = key(slot, "attribute.");
+        properties.keySet().removeIf(field -> field.toString().startsWith(prefix));
+        meta.attributes.forEach((name, value) -> properties.setProperty(prefix + name, value));
         properties.setProperty(key(slot, "snapshotId"), meta.snapshotId);
         properties.setProperty(key(slot, "parentSnapshotId"), meta.parentSnapshotId);
         properties.setProperty(key(slot, "parentSlot"), meta.parentSlot);

@@ -86,10 +86,20 @@ public final class RewindApi {
      * @param source 记录进元数据的来源标记（谁触发的），只用于诊断
      */
     public static RewindResult createCheckpoint(Object server, String slot, String source) {
+        return createCheckpoint(server, slot, source, java.util.Collections.emptyMap());
+    }
+
+    public static RewindResult createCheckpoint(Object server, String slot, String source, Map<String, String> attributes) {
         try {
+            Map<String, String> values = new LinkedHashMap<>(attributes);
+            if (values.size() > 64) throw new IllegalArgumentException("Too many snapshot attributes");
+            values.forEach((key, value) -> {
+                if (key.length() > 128 || !key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+") || value.length() > 1024)
+                    throw new IllegalArgumentException("Invalid snapshot attribute: " + key);
+            });
             RollbackOperation lease = RollbackOperation.mutate(worldRoot(server), slot);
             try {
-                return createCheckpointLocked(server, slot, source);
+                return createCheckpointLocked(server, slot, source, java.util.Collections.unmodifiableMap(values));
             } finally {
                 RollbackOperation.release(lease);
             }
@@ -98,7 +108,7 @@ public final class RewindApi {
         }
     }
 
-    private static RewindResult createCheckpointLocked(Object server, String slot, String source) {
+    private static RewindResult createCheckpointLocked(Object server, String slot, String source, Map<String, String> attributes) {
         if (!checkServerThread(server)) {
             return fail(RewindResult.Kind.CHECKPOINT, slot, new IllegalStateException("must be called on the server thread"));
         }
@@ -107,7 +117,7 @@ public final class RewindApi {
             return invalid;
         }
         try {
-            CheckpointWriter.Result written = CheckpointWriter.create(server, slot, source);
+            CheckpointWriter.Result written = CheckpointWriter.create(server, slot, source, attributes);
             RewindResult result = RewindResult.checkpoint(slot, written.meta, written.summary(), written.millis);
             lastResult = result;
             return result;

@@ -25,6 +25,8 @@ public final class SnapshotMeta {
      * <p>空表示它是这条时间线的根。它只是一个槽位名，所以父槽位被覆盖或删掉之后，
      * 这条边就断了——界面上会把这个节点画成根，而不是指向一个不存在的东西。
      */
+    /** Namespaced, bounded strings for integration version, profile or content fingerprint. */
+    public java.util.Map<String, String> attributes = java.util.Collections.emptyMap();
     public String snapshotId = "";
     public String parentSnapshotId = "";
     public String parentSlot = "";
@@ -53,6 +55,7 @@ public final class SnapshotMeta {
         meta.modVersion = modVersion;
         meta.source = source;
         meta.displayName = displayName;
+        meta.attributes = attributes;
         meta.snapshotId = snapshotId;
         meta.parentSnapshotId = parentSnapshotId;
         meta.parentSlot = parentSlot;

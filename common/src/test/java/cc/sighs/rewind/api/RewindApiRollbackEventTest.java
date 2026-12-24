@@ -324,4 +324,36 @@ class RewindApiRollbackEventTest {
         assertFalse(RollbackOperation.last(world).mayHaveChangedFiles());
         assertEquals("future", read(world.resolve("level.dat")));
     }
+
+    @Test void snapshotAttributesAndBranchLinksSurviveAnOverwrite() throws Exception {
+        freshWorld();
+        new FakePlatform();
+        write(world.resolve("level.dat"), "past");
+        assertFalse(RewindApi.createCheckpoint("server", "blocks").success);
+        assertFalse(RewindApi.createCheckpoint("server", "s1", "test", java.util.Collections.singletonMap("invalid", "v")).success);
+        SnapshotMeta first = RewindApi.createCheckpoint("server", "s1", "test", java.util.Collections.singletonMap("example:profile", "trial")).meta;
+        assertEquals("trial", RewindApi.describe(world, "s1").attributes.get("example:profile"));
+        SnapshotMeta future = RewindApi.createCheckpoint("server", "s2").meta;
+        assertTrue(RewindApi.isOnCurrentBranch(world, first.snapshotId));
+        assertTrue(RewindApi.restoreFiles(world, "s1").success);
+        assertFalse(RewindApi.isOnCurrentBranch(world, future.snapshotId));
+        RewindApi.createCheckpoint("server", "s1");
+        assertTrue(RewindApi.describe(world, "s1").attributes.isEmpty());
+        assertTrue(RewindApi.isOnCurrentBranch(world, first.snapshotId));
+    }
+
+    @Test void openWorldLockPreventsFileRestore() throws Exception {
+        freshWorld();
+        new FakePlatform();
+        write(world.resolve("level.dat"), "past");
+        RewindApi.createCheckpoint("server", "s1");
+        write(world.resolve("level.dat"), "future");
+        try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(world.resolve("session.lock"),
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+             java.nio.channels.FileLock lock = channel.lock()) {
+            assertFalse(RewindApi.restoreFiles(world, "s1").success);
+            assertFalse(RollbackOperation.last(world).mayHaveChangedFiles());
+            assertEquals("future", read(world.resolve("level.dat")));
+        }
+    }
 }

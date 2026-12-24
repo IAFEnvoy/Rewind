@@ -114,6 +114,11 @@ public final class NeoForge261RewindPlatform implements RewindPlatform {
         }
     }
 
+    @Override
+    public void rollbackFinished(cc.sighs.rewind.api.RollbackOperation operation) {
+        NeoForge.EVENT_BUS.post(new cc.sighs.rewind.event.RollbackFinishedEvent(operation));
+    }
+
     private static MinecraftServer server(Object server) {
         return (MinecraftServer) server;
     }

@@ -68,11 +68,16 @@ public final class CheckpointWriter {
      * @param server 平台自己的服务器对象，原样转交给 {@link RewindPlatform}
      */
     public static Result create(Object server, String slot, String source) throws IOException {
+        return create(server, slot, source, java.util.Collections.emptyMap());
+    }
+
+    public static Result create(Object server, String slot, String source, java.util.Map<String, String> attributes) throws IOException {
         long startedNanos = System.nanoTime();
         RewindPlatform platform = RewindPlatforms.require();
         FlushOutcome flushed = platform.flushForCheckpoint(server, slot, source);
         Path world = flushed.worldRoot;
         SnapshotMeta base = flushed.meta.copy();
+        base.attributes = attributes;
         // 封面：让客户端在下一帧抓一张没有界面的画面。那会儿我们正占着服务端线程、世界不 tick，
         // 所以抓到的就是存档点这一刻的样子。文件名用 savedAtMillis，索引里也是它，页面才拼得出来。
         CoverRequest.request(world.getFileName().toString(), slot, base.savedAtMillis);

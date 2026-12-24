@@ -102,6 +102,11 @@ public final class RollbackOperation {
         phase = result;
         LAST.put(world, this);
         release(this);
+        cc.sighs.rewind.common.spi.RewindPlatform platform = cc.sighs.rewind.common.spi.RewindPlatforms.get();
+        if (platform != null) {
+            try { platform.rollbackFinished(this); }
+            catch (Throwable error) { cc.sighs.rewind.common.RewindLog.LOGGER.error("Terminal listener failed: " + id, error); }
+        }
     }
     public synchronized RewindResult restore() {
         require(Phase.PREPARED);

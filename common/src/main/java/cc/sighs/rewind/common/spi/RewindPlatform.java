@@ -87,6 +87,9 @@ public interface RewindPlatform {
      *
      * <p>默认实现什么都不做（Fabric）。
      */
+    default void rollbackFinished(cc.sighs.rewind.api.RollbackOperation operation) {
+    }
+
     default void afterRollback(RollbackRequest request, RewindResult result) {
     }
 }
