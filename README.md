@@ -1,6 +1,6 @@
-# Rewind: Continuum
+# Rewind (RBC Fork)
 
-此分支是 Rewind 的独立发行版，仅面向 **Minecraft 26.1.2 / NeoForge**。发行说明、专服启动恢复 与联动 API 见 [CONTINUUM.md](CONTINUUM.md)。以下保留上游项目说明。
+此分支是 Rewind 的独立发行版，仅面向 **Minecraft 26.1.2 / NeoForge**。发行说明、专服启动恢复 与联动 API 见 [FORK.md](FORK.md)。Fork 版本取根目录 gradle.properties 的 mod_version，后接 -iaf. 和目标目录 gradle.properties 的 iaf_release。仅发布新版时手动递增 iaf_release，重复构建保持版本不变。以下保留上游项目说明。
 
 # Rewind
 

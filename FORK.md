@@ -1,4 +1,4 @@
-# Rewind: Continuum · NeoForge 26.1.2
+# Rewind (RBC Fork) · NeoForge 26.1.2
 
 Independent GPL-3.0 fork of [Rewind by MerrySnow](https://github.com/MerrySnow404/Rewind). This distribution changes the NeoForge 26.1.2 target only; other upstream targets are not supported or tested here. Source and license remain available in this repository.
 

@@ -156,7 +156,7 @@ public final class RollbackOperation {
         p.setProperty("world", world.toString());
         if (initiator != null) p.setProperty("player", initiator.toString());
         Path file = ticket(world), tmp = file.resolveSibling("operation.tmp");
-        try (java.io.OutputStream out = Files.newOutputStream(tmp)) { p.store(out, "Rewind Continuum"); }
+        try (java.io.OutputStream out = Files.newOutputStream(tmp)) { p.store(out, "Rewind (RBC Fork)"); }
         Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
     /** Drop only this process's lease. The persisted ticket still blocks all ordinary writers. */

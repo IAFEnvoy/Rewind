@@ -9,14 +9,14 @@ file('../../gradle.properties').withInputStream { properties.load(it) }
 file('gradle.properties').withInputStream { properties.load(it) }
 properties.each { key, value -> ext.set(key.toString(), value.toString()) }
 
-ext.mod_name = 'Rewind: Continuum'
-ext.mod_version = '1.0.5-iaf.2'
+ext.mod_name = 'Rewind (RBC Fork)'
+ext.mod_version = "${properties.mod_version}-iaf.${properties.iaf_release}".toString()
 ext.mod_authors = 'MerrySnow, IAFEnvoy'
 group = 'com.iafenvoy'
 version = mod_version
 
 base {
-    archivesName = "Rewind-Continuum-neoforge-26.1.2"
+    archivesName = "Rewind-neoforge-26.1.2"
 }
 
 java {
@@ -87,7 +87,10 @@ tasks.named('processResources', ProcessResources).configure {
 tasks.named('jar', Jar).configure {
     from('../../LICENSE') { rename { 'LICENSE-Rewind.txt' } }
     // Shared resources are included by sourceSets below.
-    from project(':common').sourceSets.main.output.classesDirs
+    dependsOn ':common:jar'
+    from({ zipTree(project(':common').tasks.jar.archiveFile.get().asFile) }) {
+        include '**/*.class'
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
